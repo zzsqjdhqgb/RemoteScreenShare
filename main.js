@@ -43,17 +43,18 @@ io.on('connection', (socket) => {
     });
 });
 
-// Get local IP address to display to the user
-function getLocalIP() {
+// Get local IP addresses to display to the user
+function getLocalIPs() {
+    const ips = [];
     const interfaces = os.networkInterfaces();
     for (const name of Object.keys(interfaces)) {
         for (const iface of interfaces[name]) {
             if (iface.family === 'IPv4' && !iface.internal) {
-                return iface.address;
+                ips.push(iface.address);
             }
         }
     }
-    return 'localhost';
+    return ips.length > 0 ? ips : ['localhost'];
 }
 
 // --- Electron Setup ---
@@ -81,17 +82,18 @@ function createWindow() {
 
 app.whenReady().then(() => {
     // Start the server
-    server.listen(PORT, () => {
-        const ip = getLocalIP();
-        const url = `https://${ip}:${PORT}/sender.html`;
-        console.log(`Server running at ${url}`);
+    server.listen(PORT, '0.0.0.0', () => {
+        const ips = getLocalIPs();
+        const urls = ips.map(ip => `https://${ip}:${PORT}/sender.html`);
+        console.log(`Server running at:`);
+        urls.forEach(url => console.log(url));
         console.log('Note: You will see a security warning in the browser. Click "Advanced" -> "Proceed" to continue.');
         
         createWindow();
         
         // Send the URL to the renderer window once it's ready
         mainWindow.webContents.on('did-finish-load', () => {
-            mainWindow.webContents.send('server-url', url);
+            mainWindow.webContents.send('server-url', urls.join('<br>'));
         });
     });
 
