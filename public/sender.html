@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Remote Screen Sender</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #f0f0f0;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        #status {
+            margin-top: 20px;
+            font-weight: bold;
+        }
+    </style>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://unpkg.com/simple-peer@9.11.1/simplepeer.min.js"></script>
+</head>
+<body>
+
+    <h1>Remote Screen Share Sender</h1>
+    <p>Click the button below to share your screen with the OBS server.</p>
+    <button id="startBtn">Start Sharing</button>
+    <div id="status">Status: Disconnected</div>
+
+    <script>
+        const socket = io();
+        const startBtn = document.getElementById('startBtn');
+        const statusDiv = document.getElementById('status');
+        let peer = null;
+
+        socket.on('connect', () => {
+            statusDiv.textContent = 'Status: Connected to Server';
+        });
+
+        startBtn.addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: {
+                        cursor: "always",
+                        frameRate: { ideal: 30, max: 60 },
+                        latencyHint: "realtime" // Hint for low latency
+                    },
+                    audio: false
+                });
+
+                startBtn.disabled = true;
+                statusDiv.textContent = 'Status: Capturing Screen... Initializing Peer...';
+
+                // Initialize Peer (Initiator = true because sender starts the call)
+                peer = new SimplePeer({
+                    initiator: true,
+                    trickle: false,
+                    stream: stream,
+                    config: {
+                        iceServers: [] // Force LAN only, avoid external STUN servers adding delay
+                    }
+                });
+
+                peer.on('signal', data => {
+                    console.log('SIGNAL', JSON.stringify(data));
+                    socket.emit('signal', data);
+                });
+
+                peer.on('connect', () => {
+                    console.log('CONNECT');
+                    statusDiv.textContent = 'Status: Peer Connected! Sharing...';
+                });
+
+                peer.on('close', () => {
+                    console.log('CLOSE');
+                    statusDiv.textContent = 'Status: Connection Closed';
+                    startBtn.disabled = false;
+                    // Stop tracks
+                    stream.getTracks().forEach(track => track.stop());
+                });
+
+                peer.on('error', err => {
+                    console.error('ERROR', err);
+                    statusDiv.textContent = 'Status: Error - ' + err.message;
+                    startBtn.disabled = false;
+                });
+
+                // Handle stream stop (user clicks "Stop Sharing" in browser UI)
+                stream.getVideoTracks()[0].onended = () => {
+                    statusDiv.textContent = 'Status: Screen Share Stopped by User';
+                    if (peer) peer.destroy();
+                    startBtn.disabled = false;
+                };
+
+            } catch (err) {
+                console.error("Error getting display media:", err);
+                statusDiv.textContent = 'Status: Error getting display media';
+            }
+        });
+
+        // Receive signal from receiver
+        socket.on('signal', data => {
+            if (peer) {
+                peer.signal(data);
+            }
+        });
+
+    </script>
+</body>
+</html>

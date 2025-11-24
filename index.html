@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Remote Screen Receiver</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000; /* Black for OBS */
+            overflow: hidden; /* No scrollbars */
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* Maintain aspect ratio */
+            display: block;
+        }
+        #waiting {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ccc;
+            font-family: sans-serif;
+            font-size: 24px;
+            pointer-events: none;
+            text-align: center;
+        }
+    </style>
+    <!-- Load Socket.io from the local server hosted by Main process -->
+    <script src="https://localhost:3000/socket.io/socket.io.js"></script>
+    <script src="https://unpkg.com/simple-peer@9.11.1/simplepeer.min.js"></script>
+    <!-- Electron IPC -->
+    <script>
+        const { ipcRenderer } = require('electron');
+    </script>
+</head>
+<body>
+
+    <div id="waiting">
+        <h2>Remote Screen Receiver</h2>
+        <p>Waiting for connection...</p>
+        <p id="url-display" style="color: #00ff00; font-size: 1.2em; margin-top: 20px;">Loading URL...</p>
+    </div>
+    <video id="remoteVideo" autoplay playsinline></video>
+
+    <script>
+        const socket = io('https://localhost:3000');
+        const video = document.getElementById('remoteVideo');
+        const waitingMsg = document.getElementById('waiting');
+        const urlDisplay = document.getElementById('url-display');
+        let peer = null;
+
+        // Receive URL from Main Process
+        ipcRenderer.on('server-url', (event, url) => {
+            urlDisplay.innerHTML = `Remote Sender URL:<br><br>${url}`;
+        });
+
+        socket.on('connect', () => {
+            console.log('Receiver connected to signaling server');
+        });
+
+        // When we receive a signal (offer) from the sender
+        socket.on('signal', data => {
+            // If we don't have a peer yet, create one (we are NOT the initiator)
+            if (!peer) {
+                peer = new SimplePeer({
+                    initiator: false,
+                    trickle: false,
+                    config: {
+                        iceServers: [] // Force LAN only
+                    }
+                });
+
+                peer.on('signal', data => {
+                    socket.emit('signal', data);
+                });
+
+                peer.on('stream', stream => {
+                    console.log('Received Stream');
+                    waitingMsg.style.display = 'none';
+                    video.srcObject = stream;
+                    video.play();
+
+                    // Low latency hack: Check if video is falling behind
+                    setInterval(() => {
+                        if (video.currentTime > 0 && !video.paused && !video.ended) {
+                            // If we are more than 0.5s behind the live edge, jump ahead
+                            // Note: 'seekable' might not be fully reliable for WebRTC streams in all browsers,
+                            // but checking buffered ranges or just resetting playback rate can help.
+                            
+                            // A simpler trick for WebRTC:
+                            // If the buffer is growing, it means we are lagging.
+                            // We can try to skip ahead.
+                            const liveDelay = video.buffered.length ? video.buffered.end(0) - video.currentTime : 0;
+                            if (liveDelay > 0.2) {
+                                console.log('Catching up latency...', liveDelay);
+                                video.currentTime = video.buffered.end(0);
+                            }
+                        }
+                    }, 1000);
+                });
+
+                peer.on('close', () => {
+                    console.log('Peer connection closed');
+                    reset();
+                });
+
+                peer.on('error', err => {
+                    console.error('Peer error:', err);
+                    reset();
+                });
+            }
+
+            // Process the signal
+            peer.signal(data);
+        });
+
+        function reset() {
+            if (peer) {
+                peer.destroy();
+                peer = null;
+            }
+            waitingMsg.style.display = 'block';
+            video.srcObject = null;
+        }
+
+    </script>
+</body>
+</html>
