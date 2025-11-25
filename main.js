@@ -64,8 +64,10 @@ function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1280,
         height: 720,
-        backgroundColor: '#000000', // Black background for OBS
+        backgroundColor: '#000000', // Black for OBS
         autoHideMenuBar: true, // Hide menu bar
+        // Note: Windows requires .ico for best results. Please convert public/icon.svg to public/icon.ico
+        icon: path.join(__dirname, 'public', 'icon.ico'),
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false, // For simpler IPC/require in renderer if needed, though we use socket.io
