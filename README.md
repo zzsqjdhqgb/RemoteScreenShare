@@ -44,3 +44,7 @@ This application allows a remote computer to share its screen to a local Electro
 
 - The receiver window is set to hide the mouse cursor and scrollbars for a clean feed.
 - Ensure both computers are on the same local network.
+
+## Credits
+
+- App Icon provided by [Remix Icon](https://remixicon.com/), licensed under the [Apache License 2.0](https://github.com/Remix-Design/remixicon/blob/master/License).
